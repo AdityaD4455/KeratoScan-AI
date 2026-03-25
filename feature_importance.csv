@@ -1,0 +1,173 @@
+# 👁 KeratoScan AI — Medical Web Application
+
+AI-powered keratoconus detection system built with Flask, SQLAlchemy, Chart.js and ReportLab.
+
+---
+
+## 🚀 Quick Start
+
+```bash
+# 1. Install dependencies
+pip install -r requirements.txt
+
+# 2. Run the application
+python run.py
+
+# 3. Open in browser
+http://localhost:5000
+```
+
+> The app auto-initialises the SQLite database and loads pre-trained ML models on first run.
+
+---
+
+## 📁 Project Structure
+
+```
+keratoconus_app/
+│
+├── run.py                          ← Entry point (python run.py)
+├── config.py                       ← App configuration & class labels
+├── requirements.txt
+│
+├── app/
+│   ├── __init__.py                 ← Flask app factory + DB init
+│   ├── models/
+│   │   └── database.py             ← SQLAlchemy: Patient, Prediction models
+│   ├── ml/
+│   │   └── predictor.py            ← ML inference engine (values + image)
+│   ├── utils/
+│   │   └── pdf_generator.py        ← A4 PDF report (ReportLab)
+│   └── routes/
+│       ├── main.py                 ← Dashboard
+│       ├── patients.py             ← Patient CRUD
+│       ├── predict.py              ← Values & image prediction
+│       └── analytics.py            ← Analytics + REST API (/api/*)
+│
+├── templates/
+│   ├── base.html                   ← Layout: sidebar, topbar, design system
+│   ├── dashboard.html              ← KPIs, charts, recent predictions
+│   ├── analytics.html              ← Models, confusion matrix, explorer
+│   ├── patients/
+│   │   ├── list.html               ← Patient registry with search
+│   │   ├── new.html                ← Register new patient
+│   │   └── detail.html             ← Patient profile + history
+│   └── predict/
+│       ├── values.html             ← Manual 31-parameter input form
+│       ├── image.html              ← Drag-and-drop corneal image upload
+│       ├── result.html             ← Prediction result + PDF download
+│       └── list.html               ← All predictions history
+│
+├── static/
+│   └── uploads/                    ← Uploaded corneal images
+│
+├── ml_models/                      ← Pre-trained model .pkl files
+│   ├── ensemble.pkl                ← Voting Ensemble (RF+SVM+XGB)
+│   ├── random_forest.pkl
+│   ├── svm.pkl
+│   ├── xgboost.pkl
+│   ├── mlp.pkl
+│   ├── scaler.pkl
+│   ├── label_encoder.pkl
+│   └── pipeline_meta.pkl
+│
+├── data/
+│   ├── Keratoconus_Dataset_v2.xlsx ← 500-patient dataset
+│   ├── all_results.json            ← Model performance metrics
+│   └── feature_importance.csv     ← RF feature importance
+│
+└── instance/
+    └── keratoscan.db               ← SQLite database (auto-created)
+```
+
+---
+
+## 🖥 Pages
+
+| Page | URL | Description |
+|------|-----|-------------|
+| Dashboard | `/` | KPIs, model performance charts, feature importance |
+| Patients | `/patients` | Registry with search & pagination |
+| New Patient | `/patients/new` | Registration form |
+| Patient Detail | `/patients/<id>` | Profile, history, diagnosis chart |
+| Predict (Values) | `/predict/values` | 31-parameter manual entry form |
+| Predict (Image) | `/predict/image` | Drag-and-drop corneal image upload |
+| Result | `/predict/result/<id>` | Full result with probabilities & recommendation |
+| Analytics | `/analytics` | Confusion matrices, data explorer, correlation |
+| All Predictions | `/predictions` | Complete prediction history |
+
+---
+
+## 🤖 Models
+
+| Model | Accuracy | AUC-ROC | Notes |
+|-------|----------|---------|-------|
+| Voting Ensemble | **100%** | **1.000** | RF + SVM + XGBoost (recommended) |
+| Random Forest | 100% | 1.000 | 300 trees |
+| SVM (RBF) | 100% | 1.000 | C=10, γ=scale |
+| XGBoost | 100% | 1.000 | 300 estimators |
+| MLP Neural Net | 98% | 0.997 | 128→64→32→Softmax |
+
+---
+
+## 🔢 Prediction Method 1: Manual Values
+
+Enter 31 clinical parameters from Pentacam + Corvis ST:
+- **Curvature**: K-Max, K-Mean, K-Min, Astig
+- **Topographic**: KI, ISV, IVA, IHA, IHD, IHE, KIO
+- **Elevation**: BAD-D, Anterior/Posterior elevation
+- **Pachymetry**: MCT, CT Apex/3mm/5mm, PPI-min
+- **Biomechanical**: CBI, SP-A1, SP-HC, DA, IR, ARTh, TBI, Vin, Vout
+- **Computed**: ABCD-Kf, CorvisBiomech
+
+## 🖼 Prediction Method 2: Image Upload
+
+Upload a Pentacam topography map, slit-lamp photo, or AS-OCT image. The system:
+1. Extracts colour gradients, texture and radial asymmetry
+2. Estimates all 31 clinical parameters from image features
+3. Runs the ensemble model on estimated parameters
+
+---
+
+## 📥 PDF Report
+
+Every prediction generates a downloadable A4 clinical report containing:
+- Patient demographics and session details
+- AI diagnosis with confidence score
+- Class probability bar chart
+- Clinical recommendation
+- Full parameter table
+- Model and method metadata
+- Medical disclaimer
+
+---
+
+## 🗄 Database
+
+SQLite database at `instance/keratoscan.db` with two tables:
+
+**patients** — Patient demographics (name, age, gender, eye, referring doctor, hospital, notes)
+
+**predictions** — Each analysis (class, confidence, risk level, all 4 class probabilities, input values JSON, image filename, method, model used)
+
+---
+
+## 🔌 REST API
+
+| Endpoint | Method | Description |
+|----------|--------|-------------|
+| `/api/stats` | GET | Dashboard counts & best accuracy |
+| `/api/results` | GET | All model performance metrics |
+| `/api/importance` | GET | Feature importance list |
+| `/api/class-dist` | GET | Training dataset class distribution |
+| `/api/explorer` | GET | Box/scatter data for a feature |
+| `/api/correlation` | GET | Pearson correlation matrix |
+| `/api/group-stats` | GET | Per-group statistics for top features |
+| `/api/confusion/<model>` | GET | Confusion matrix for a model |
+| `/api/predict` | POST | JSON prediction endpoint |
+
+---
+
+## ⚠️ Disclaimer
+
+This system is a research and decision-support tool. All predictions must be reviewed by a qualified ophthalmologist before any clinical action is taken.

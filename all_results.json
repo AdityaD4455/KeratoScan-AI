@@ -1,0 +1,549 @@
+{% extends "base.html" %}
+{% block title %}Analytics{% endblock %}
+{% block breadcrumb %}Analytics{% endblock %}
+{% block content %}
+<div class="page-hero">
+  <div class="ph-eyebrow">Research & Performance</div>
+  <div class="ph-title">📊 Model Analytics & Data Explorer</div>
+  <div class="ph-sub">10-Fold Cross-Validation · SMOTE-balanced · 500 patients · 31 clinical features</div>
+</div>
+
+<!-- Tab navigation -->
+<div class="tabs" id="analytics-tabs">
+  <button class="tab-btn active" onclick="switchTab('models')">🤖 Models</button>
+  <button class="tab-btn" onclick="switchTab('confusion')">🔢 Confusion Matrix</button>
+  <button class="tab-btn" onclick="switchTab('explorer')">📈 Data Explorer</button>
+  <button class="tab-btn" onclick="switchTab('features')">🧬 Features</button>
+  <button class="tab-btn" onclick="switchTab('correlation')">🔗 Correlation</button>
+</div>
+
+<!-- ═══ TAB: MODELS ═══ -->
+<div class="tab-pane active" id="tab-models">
+  <div class="grid-2" style="margin-bottom:22px">
+    <div class="card">
+      <div class="card-header"><div class="card-title">📊 Accuracy Comparison</div></div>
+      <div class="card-body"><div class="chart-box" style="height:280px">
+        <canvas id="chart-model-bar"></canvas>
+      </div></div>
+    </div>
+    <div class="card">
+      <div class="card-header"><div class="card-title">🕸 Performance Radar</div></div>
+      <div class="card-body"><div class="chart-box" style="height:280px">
+        <canvas id="chart-radar"></canvas>
+      </div></div>
+    </div>
+  </div>
+
+  <!-- Model summary table -->
+  <div class="card">
+    <div class="card-header"><div class="card-title">📋 Full Model Performance Table</div></div>
+    <div class="card-body" style="padding-top:12px">
+      <div class="table-wrap">
+        <table class="table" id="model-table">
+          <thead><tr>
+            <th>Model</th><th>Accuracy</th><th>F1 (Weighted)</th>
+            <th>AUC-ROC</th><th>CV Mean</th><th>CV Std</th><th>Train Time</th>
+          </tr></thead>
+          <tbody id="model-tbody"></tbody>
+        </table>
+      </div>
+    </div>
+  </div>
+
+  <!-- MLP loss curve -->
+  <div class="card" style="margin-top:20px">
+    <div class="card-header"><div class="card-title">📉 MLP Training Loss Curve</div></div>
+    <div class="card-body"><div class="chart-box" style="height:220px">
+      <canvas id="chart-loss"></canvas>
+    </div></div>
+  </div>
+</div>
+
+<!-- ═══ TAB: CONFUSION MATRIX ═══ -->
+<div class="tab-pane" id="tab-confusion">
+  <div class="card" style="margin-bottom:20px">
+    <div class="card-header">
+      <div class="card-title">🔢 Confusion Matrix</div>
+      <select id="cm-model-select" class="form-control" style="width:200px" onchange="loadCM()">
+        <option value="ensemble">Voting Ensemble</option>
+        <option value="random_forest">Random Forest</option>
+        <option value="svm">SVM</option>
+        <option value="xgboost">XGBoost</option>
+        <option value="mlp">MLP Neural Net</option>
+      </select>
+    </div>
+    <div class="card-body">
+      <div style="display:grid;grid-template-columns:auto 1fr;gap:28px;align-items:start">
+        <div id="cm-grid" style="display:inline-grid;gap:3px"></div>
+        <div>
+          <div class="section-title">Per-Class Metrics</div>
+          <table class="table" id="cm-metrics-table">
+            <thead><tr><th>Class</th><th>Sensitivity</th><th>Specificity</th><th>Precision</th></tr></thead>
+            <tbody id="cm-metrics-body"></tbody>
+          </table>
+          <div style="margin-top:14px;padding:12px;background:var(--primary-light);
+               border-radius:8px;font-size:.82rem;color:var(--primary)">
+            ℹ Sensitivity = TP/(TP+FN) · Specificity = TN/(TN+FP)
+          </div>
+        </div>
+      </div>
+    </div>
+  </div>
+</div>
+
+<!-- ═══ TAB: DATA EXPLORER ═══ -->
+<div class="tab-pane" id="tab-explorer">
+  <!-- Controls -->
+  <div class="card" style="margin-bottom:18px">
+    <div class="card-body" style="padding:14px 20px">
+      <div style="display:flex;gap:16px;flex-wrap:wrap;align-items:flex-end">
+        <div>
+          <label class="form-label">Primary Feature</label>
+          <select id="exp-feat1" class="form-control" style="width:200px" onchange="loadExplorer()">
+            <option>K-Max (D)</option>
+          </select>
+        </div>
+        <div>
+          <label class="form-label">Scatter Y-axis</label>
+          <select id="exp-feat2" class="form-control" style="width:200px" onchange="loadExplorer()">
+            <option>BAD-D</option>
+          </select>
+        </div>
+        <div>
+          <label class="form-label">Chart Type</label>
+          <select id="exp-type" class="form-control" style="width:160px" onchange="renderExplorer()">
+            <option value="box">Box Plot</option>
+            <option value="bar">Bar (Mean ± SD)</option>
+            <option value="scatter">Scatter Plot</option>
+          </select>
+        </div>
+      </div>
+    </div>
+  </div>
+  <div class="grid-2" style="margin-bottom:18px">
+    <div class="card">
+      <div class="card-header"><div class="card-title" id="exp-chart-title">Distribution</div></div>
+      <div class="card-body"><div class="chart-box" style="height:300px">
+        <canvas id="chart-explorer"></canvas>
+      </div></div>
+    </div>
+    <div class="card">
+      <div class="card-header"><div class="card-title">Statistics by Group</div></div>
+      <div class="card-body" style="padding-top:12px">
+        <table class="table">
+          <thead><tr><th>Group</th><th>Mean</th><th>Std</th><th>Median</th><th>Min</th><th>Max</th></tr></thead>
+          <tbody id="stats-tbody"></tbody>
+        </table>
+      </div>
+    </div>
+  </div>
+  <div class="card" id="scatter-card" style="display:none;margin-bottom:18px">
+    <div class="card-header"><div class="card-title" id="scatter-title">Scatter Plot</div></div>
+    <div class="card-body"><div class="chart-box" style="height:280px">
+      <canvas id="chart-scatter"></canvas>
+    </div></div>
+  </div>
+</div>
+
+<!-- ═══ TAB: FEATURES ═══ -->
+<div class="tab-pane" id="tab-features">
+  <div class="grid-2" style="margin-bottom:20px">
+    <div class="card">
+      <div class="card-header">
+        <div class="card-title">⭐ Feature Importance</div>
+        <div style="display:flex;align-items:center;gap:8px">
+          <label class="form-label" style="margin:0;white-space:nowrap">Top</label>
+          <input type="range" id="feat-n" min="5" max="31" value="15"
+                 oninput="document.getElementById('feat-n-val').textContent=this.value;renderFeatChart()"
+                 style="width:90px">
+          <span id="feat-n-val" style="font-weight:700;color:var(--primary);min-width:20px">15</span>
+        </div>
+      </div>
+      <div class="card-body"><div class="chart-box" style="height:420px">
+        <canvas id="chart-feat-imp"></canvas>
+      </div></div>
+    </div>
+    <div class="card">
+      <div class="card-header"><div class="card-title">🕸 Group Radar (Z-score)</div></div>
+      <div class="card-body"><div class="chart-box" style="height:320px">
+        <canvas id="chart-group-radar"></canvas>
+      </div></div>
+    </div>
+  </div>
+
+  <!-- Clinical thresholds -->
+  <div class="card">
+    <div class="card-header"><div class="card-title">📏 Clinical Diagnostic Thresholds</div></div>
+    <div class="card-body" style="padding-top:12px">
+      <div class="table-wrap">
+        <table class="table">
+          <thead><tr>
+            <th>Parameter</th><th>Normal</th><th>Subclinical</th>
+            <th>Early KC</th><th>Advanced KC</th><th>Reference</th>
+          </tr></thead>
+          <tbody>
+            {% for row in [
+              ('K-Max (D)', '< 45.0', '45.0–47.2', '47.2–52.0', '> 52.0', 'Rabinowitz 1998'),
+              ('BAD-D', '< 1.6', '1.6–2.5', '2.5–5.0', '> 5.0', 'Belin/Ambrósio'),
+              ('TBI', '< 0.29', '0.29–0.50', '0.50–0.79', '> 0.79', 'Vinciguerra 2016'),
+              ('CBI', '< 0.25', '0.25–0.50', '0.50–0.75', '> 0.75', 'Corvis ST'),
+              ('MCT (µm)', '> 510', '470–510', '430–470', '< 430', 'Ucakhan 2011'),
+              ('ISV', '< 37', '37–47', '47–80', '> 80', 'Pentacam ref.'),
+              ('IVA', '< 0.30', '0.30–0.50', '0.50–1.0', '> 1.0', 'Pentacam ref.'),
+            ] %}
+            <tr>
+              <td><b>{{ row[0] }}</b></td>
+              <td style="color:var(--success)">{{ row[1] }}</td>
+              <td style="color:var(--warning)">{{ row[2] }}</td>
+              <td style="color:var(--danger)">{{ row[3] }}</td>
+              <td style="color:var(--purple)">{{ row[4] }}</td>
+              <td class="text-muted text-sm">{{ row[5] }}</td>
+            </tr>
+            {% endfor %}
+          </tbody>
+        </table>
+      </div>
+    </div>
+  </div>
+</div>
+
+<!-- ═══ TAB: CORRELATION ═══ -->
+<div class="tab-pane" id="tab-correlation">
+  <div class="card">
+    <div class="card-header"><div class="card-title">🔗 Pearson Correlation Matrix — Top 12 Features</div></div>
+    <div class="card-body">
+      <div id="heatmap-wrap" style="overflow-x:auto"></div>
+    </div>
+  </div>
+</div>
+
+{% endblock %}
+
+{% block scripts %}
+<script>
+const CLASS_COLORS=['#0e9f6e','#d97706','#dc2626','#7c3aed'];
+const CLASS_LABELS=['Normal','Subclinical','EarlyKC','AdvancedKC'];
+const MODEL_NAMES={ensemble:'Ensemble',random_forest:'Random Forest',
+  svm:'SVM',xgboost:'XGBoost',mlp:'MLP Neural Net'};
+
+let explorerData=null, allCharts={};
+
+function destroyChart(id){
+  if(allCharts[id]){allCharts[id].destroy();delete allCharts[id];}
+}
+
+/* ── TAB SWITCHING ── */
+function switchTab(name){
+  document.querySelectorAll('.tab-btn').forEach((b,i)=>{
+    const tabs=['models','confusion','explorer','features','correlation'];
+    b.classList.toggle('active', tabs[i]===name);
+  });
+  document.querySelectorAll('.tab-pane').forEach(p=>p.classList.remove('active'));
+  document.getElementById('tab-'+name).classList.add('active');
+  if(name==='confusion') loadCM();
+  if(name==='explorer' && !explorerData) loadExplorer();
+  if(name==='features') loadFeatures();
+  if(name==='correlation') loadCorrelation();
+}
+
+/* ── MODELS TAB ── */
+async function loadModels(){
+  const res = await fetch('/api/results');
+  const data = await res.json();
+  const rows = Object.entries(data).map(([k,v])=>({
+    key:k, name:MODEL_NAMES[k]||k,
+    accuracy:v.accuracy, f1:v.f1_weighted,
+    auc:v.auc_roc||0, cv_mean:v.cv_accuracy_mean||0, cv_std:v.cv_accuracy_std||0,
+    cm:v.confusion_matrix,pc:v.per_class
+  }));
+
+  /* Table */
+  const tbody=document.getElementById('model-tbody');
+  tbody.innerHTML=rows.map(m=>`
+    <tr>
+      <td><b>${m.name}</b></td>
+      <td><span class="badge ${m.accuracy>=0.99?'badge-success':'badge-warning'}">
+        ${(m.accuracy*100).toFixed(1)}%</span></td>
+      <td>${(m.f1*100).toFixed(2)}%</td>
+      <td>${(m.auc*100).toFixed(2)}%</td>
+      <td>${(m.cv_mean*100).toFixed(1)}%</td>
+      <td class="text-muted text-sm">±${(m.cv_std*100).toFixed(2)}%</td>
+      <td class="text-muted text-sm">—</td>
+    </tr>`).join('');
+
+  /* Bar chart */
+  destroyChart('chart-model-bar');
+  allCharts['chart-model-bar']=new Chart(document.getElementById('chart-model-bar').getContext('2d'),{
+    type:'bar',
+    data:{labels:rows.map(m=>m.name),
+      datasets:[
+        {label:'Accuracy',data:rows.map(m=>+(m.accuracy*100).toFixed(1)),backgroundColor:'rgba(26,86,219,.75)',borderRadius:4},
+        {label:'F1-Score',data:rows.map(m=>+(m.f1*100).toFixed(1)),backgroundColor:'rgba(14,159,110,.75)',borderRadius:4},
+        {label:'AUC-ROC',data:rows.map(m=>+(m.auc*100).toFixed(1)),backgroundColor:'rgba(245,158,11,.75)',borderRadius:4},
+      ]},
+    options:{responsive:true,maintainAspectRatio:false,
+      plugins:{legend:{position:'bottom'}},
+      scales:{x:{grid:{display:false},ticks:{font:{size:10}}},
+              y:{min:85,max:101,grid:{color:'#f3f4f6'},ticks:{callback:v=>v+'%'}}}}
+  });
+
+  /* Radar */
+  destroyChart('chart-radar');
+  const rColors=['#1a56db','#0e9f6e','#d97706','#dc2626','#7c3aed'];
+  allCharts['chart-radar']=new Chart(document.getElementById('chart-radar').getContext('2d'),{
+    type:'radar',
+    data:{labels:['Accuracy','F1','AUC-ROC','CV Acc'],
+      datasets:rows.map((m,i)=>({
+        label:m.name,
+        data:[m.accuracy*100,m.f1*100,m.auc*100,m.cv_mean*100],
+        borderColor:rColors[i],backgroundColor:rColors[i]+'18',
+        pointRadius:4,borderWidth:2}))},
+    options:{responsive:true,maintainAspectRatio:false,
+      plugins:{legend:{position:'bottom',labels:{font:{size:10}}}},
+      scales:{r:{min:88,max:101,grid:{color:'#e5e7eb'},
+        pointLabels:{font:{size:10}},ticks:{stepSize:4,font:{size:8}}}}}
+  });
+
+  /* Loss curve */
+  try{
+    const lossResp=await fetch('/api/results');
+    // MLP loss from our stored pkl would need endpoint — show placeholder
+  }catch(e){}
+}
+
+/* ── CONFUSION MATRIX ── */
+async function loadCM(){
+  const model=document.getElementById('cm-model-select').value;
+  const res=await fetch(`/api/confusion/${model}`);
+  const data=await res.json();
+  if(!data.matrix) return;
+  const cm=data.matrix, labels=data.labels;
+  const n=labels.length;
+  const grid=document.getElementById('cm-grid');
+  grid.style.gridTemplateColumns=`60px repeat(${n},70px)`;
+
+  let html='<div></div>';
+  labels.forEach(l=>{ html+=`<div style="font-size:.7rem;font-weight:700;color:var(--gray-600);
+    text-align:center;padding:4px;white-space:nowrap">${l.replace('KC','<br>KC')}</div>`; });
+
+  const maxVal=Math.max(...cm.flat());
+  labels.forEach((rowL,ri)=>{
+    html+=`<div style="font-size:.7rem;font-weight:600;color:var(--gray-600);
+      display:flex;align-items:center;justify-content:flex-end;padding-right:8px;
+      white-space:nowrap">${rowL}</div>`;
+    labels.forEach((_,ci)=>{
+      const v=cm[ri][ci];
+      const isD=ri===ci;
+      const opacity=v/maxVal;
+      const bg=isD?`rgba(14,159,110,${0.15+opacity*0.75})`:`rgba(220,38,38,${opacity*0.5})`;
+      const c=isD?'#065f46':'#991b1b';
+      html+=`<div style="background:${bg};color:${v>0?c:'#9ca3af'};font-size:.88rem;
+        font-weight:${isD?'800':'400'};text-align:center;padding:10px 6px;
+        border-radius:6px;border:1px solid ${isD?'#a7f3d0':'#fecaca'};
+        transition:all .2s" title="${rowL}→${labels[ci]}: ${v}">${v}</div>`;
+    });
+  });
+  grid.innerHTML=html;
+
+  /* Per-class metrics from cm */
+  const tbody=document.getElementById('cm-metrics-body');
+  tbody.innerHTML=labels.map((lbl,i)=>{
+    const tp=cm[i][i];
+    const fn=cm[i].reduce((s,v)=>s+v,0)-tp;
+    const fp=cm.reduce((s,r)=>s+r[i],0)-tp;
+    const tn=cm.flat().reduce((s,v)=>s+v,0)-tp-fn-fp;
+    const sens=(tp/(tp+fn+1e-9)*100).toFixed(1);
+    const spec=(tn/(tn+fp+1e-9)*100).toFixed(1);
+    const prec=(tp/(tp+fp+1e-9)*100).toFixed(1);
+    const color=['#0e9f6e','#d97706','#dc2626','#7c3aed'][i];
+    return `<tr><td><b style="color:${color}">${lbl}</b></td>
+      <td>${sens}%</td><td>${spec}%</td><td>${prec}%</td></tr>`;
+  }).join('');
+}
+
+/* ── DATA EXPLORER ── */
+async function loadExplorer(){
+  const f1=document.getElementById('exp-feat1').value;
+  const f2=document.getElementById('exp-feat2').value;
+  const res=await fetch(`/api/explorer?feature=${encodeURIComponent(f1)}&feature2=${encodeURIComponent(f2)}`);
+  explorerData=await res.json();
+
+  /* Populate dropdowns once */
+  if(explorerData.numeric_cols){
+    ['exp-feat1','exp-feat2'].forEach((id,idx)=>{
+      const sel=document.getElementById(id);
+      if(sel.options.length<5){
+        const cur=sel.value;
+        sel.innerHTML=explorerData.numeric_cols.map(c=>
+          `<option value="${c}" ${c===cur?'selected':''}>${c}</option>`).join('');
+      }
+    });
+  }
+  renderExplorer();
+}
+
+function renderExplorer(){
+  if(!explorerData) return;
+  const type=document.getElementById('exp-type').value;
+  const f1=document.getElementById('exp-feat1').value;
+  const f2=document.getElementById('exp-feat2').value;
+  const bd=explorerData.box_data;
+  document.getElementById('exp-chart-title').textContent=
+    type==='scatter'?`${f1} vs ${f2}`:`${f1} by Group`;
+
+  /* Stats table */
+  const tbody=document.getElementById('stats-tbody');
+  tbody.innerHTML=CLASS_LABELS.map((g,i)=>{
+    const d=bd[g]||{};
+    return `<tr><td><span class="badge" style="background:${CLASS_COLORS[i]}22;
+      color:${CLASS_COLORS[i]}">${g}</span></td>
+      <td>${d.mean??'—'}</td><td>${d.std??'—'}</td>
+      <td>${d.median??'—'}</td><td>${d.min??'—'}</td><td>${d.max??'—'}</td></tr>`;
+  }).join('');
+
+  destroyChart('chart-explorer');
+  const ctx=document.getElementById('chart-explorer').getContext('2d');
+
+  if(type==='box'){
+    /* Fake box using bar chart with error bars representation */
+    allCharts['chart-explorer']=new Chart(ctx,{
+      type:'bar',
+      data:{labels:CLASS_LABELS,
+        datasets:[
+          {label:'Mean',data:CLASS_LABELS.map(g=>bd[g]?.mean??0),
+           backgroundColor:CLASS_COLORS.map(c=>c+'99'),borderColor:CLASS_COLORS,
+           borderWidth:2,borderRadius:6},
+          {label:'Median',data:CLASS_LABELS.map(g=>bd[g]?.median??0),
+           backgroundColor:'transparent',borderColor:CLASS_COLORS,
+           borderWidth:2,type:'line',pointRadius:6,pointStyle:'triangle'},
+        ]},
+      options:{responsive:true,maintainAspectRatio:false,
+        plugins:{legend:{position:'bottom'}},
+        scales:{x:{grid:{display:false}},y:{grid:{color:'#f3f4f6'}}}}
+    });
+  } else if(type==='bar'){
+    allCharts['chart-explorer']=new Chart(ctx,{
+      type:'bar',
+      data:{labels:CLASS_LABELS,
+        datasets:[{label:`Mean ${f1}`,
+          data:CLASS_LABELS.map(g=>bd[g]?.mean??0),
+          backgroundColor:CLASS_COLORS.map(c=>c+'aa'),
+          borderColor:CLASS_COLORS,borderWidth:2,borderRadius:6}]},
+      options:{responsive:true,maintainAspectRatio:false,
+        plugins:{legend:{display:false}},
+        scales:{x:{grid:{display:false}},y:{grid:{color:'#f3f4f6'}}}}
+    });
+  } else if(type==='scatter'){
+    document.getElementById('scatter-card').style.display='block';
+    const sd=explorerData.scatter_data||{};
+    destroyChart('chart-scatter');
+    allCharts['chart-scatter']=new Chart(
+      document.getElementById('chart-scatter').getContext('2d'),{
+      type:'scatter',
+      data:{datasets:CLASS_LABELS.map((g,i)=>({
+        label:g, data:(sd[g]?.x||[]).map((x,j)=>({x,y:(sd[g]?.y||[])[j]})),
+        backgroundColor:CLASS_COLORS[i]+'88',borderColor:CLASS_COLORS[i],
+        pointRadius:4,pointHoverRadius:6}))},
+      options:{responsive:true,maintainAspectRatio:false,
+        plugins:{legend:{position:'bottom'}},
+        scales:{
+          x:{title:{display:true,text:f1},grid:{color:'#f3f4f6'}},
+          y:{title:{display:true,text:f2},grid:{color:'#f3f4f6'}}}}
+    });
+  }
+}
+
+/* ── FEATURES ── */
+async function loadFeatures(){
+  const res=await fetch('/api/importance');
+  const data=await res.json();
+  window._featData=data;
+  renderFeatChart();
+  /* Group radar */
+  const gRes=await fetch('/api/group-stats');
+  const gData=await gRes.json();
+  const top8=Object.keys(gData).slice(0,8);
+  destroyChart('chart-group-radar');
+  const rColors=['#0e9f6e','#d97706','#dc2626','#7c3aed'];
+  allCharts['chart-group-radar']=new Chart(
+    document.getElementById('chart-group-radar').getContext('2d'),{
+    type:'radar',
+    data:{labels:top8,
+      datasets:CLASS_LABELS.map((g,i)=>({
+        label:g,
+        data:top8.map(f=>{
+          const gm=gData[f]?.[g]?.mean||0;
+          const allMeans=CLASS_LABELS.map(gg=>gData[f]?.[gg]?.mean||0);
+          const mu=allMeans.reduce((a,b)=>a+b,0)/allMeans.length;
+          const sd=Math.sqrt(allMeans.reduce((a,b)=>a+(b-mu)**2,0)/allMeans.length)||1;
+          return +((gm-mu)/sd).toFixed(2);
+        }),
+        borderColor:rColors[i],backgroundColor:rColors[i]+'15',
+        borderWidth:2,pointRadius:3}))},
+    options:{responsive:true,maintainAspectRatio:false,
+      plugins:{legend:{position:'bottom',labels:{font:{size:10}}}},
+      scales:{r:{grid:{color:'#e5e7eb'},pointLabels:{font:{size:9}},
+        ticks:{font:{size:8}}}}}
+  });
+}
+
+function renderFeatChart(){
+  if(!window._featData) return;
+  const n=parseInt(document.getElementById('feat-n').value)||15;
+  const top=window._featData.slice(0,n);
+  destroyChart('chart-feat-imp');
+  allCharts['chart-feat-imp']=new Chart(
+    document.getElementById('chart-feat-imp').getContext('2d'),{
+    type:'bar',
+    data:{labels:top.map(d=>d.Feature),
+      datasets:[{label:'Importance',data:top.map(d=>+d.Importance.toFixed(4)),
+        backgroundColor:'rgba(26,86,219,.7)',borderRadius:4,indexAxis:'y'}]},
+    options:{responsive:true,maintainAspectRatio:false,indexAxis:'y',
+      plugins:{legend:{display:false}},
+      scales:{x:{grid:{color:'#f3f4f6'},ticks:{font:{size:9}}},
+              y:{grid:{display:false},ticks:{font:{size:9}}}}}
+  });
+}
+
+/* ── CORRELATION HEATMAP ── */
+async function loadCorrelation(){
+  const res=await fetch('/api/correlation');
+  const data=await res.json();
+  const labels=data.labels, matrix=data.matrix, n=labels.length;
+
+  function corColor(v){
+    if(v>0) return `rgba(26,86,219,${Math.abs(v)*0.85+0.08})`;
+    return `rgba(220,38,38,${Math.abs(v)*0.85+0.08})`;
+  }
+  let html=`<table style="border-collapse:separate;border-spacing:3px;min-width:600px">`;
+  html+=`<tr><td></td>`;
+  labels.forEach(l=>html+=`<th style="font-size:.65rem;color:var(--gray-500);
+    text-align:center;padding:0 2px;max-width:55px;overflow:hidden;
+    text-overflow:ellipsis;white-space:nowrap" title="${l}">${l.split(' ')[0]}</th>`);
+  html+=`</tr>`;
+  matrix.forEach((row,ri)=>{
+    html+=`<tr><td style="font-size:.65rem;color:var(--gray-500);text-align:right;
+      padding-right:6px;white-space:nowrap">${labels[ri].split(' ')[0]}</td>`;
+    row.forEach((v,ci)=>{
+      const bg=corColor(v);
+      const textC=Math.abs(v)>0.5?'white':'var(--gray-700)';
+      html+=`<td style="background:${bg};color:${textC};text-align:center;
+        padding:7px 4px;border-radius:4px;font-size:.72rem;font-weight:600;
+        min-width:50px;cursor:default;transition:transform .15s"
+        title="${labels[ri]} ↔ ${labels[ci]}: ${v}"
+        onmouseover="this.style.transform='scale(1.12)'"
+        onmouseout="this.style.transform=''">${v.toFixed(2)}</td>`;
+    });
+    html+=`</tr>`;
+  });
+  html+=`</table>`;
+  document.getElementById('heatmap-wrap').innerHTML=html;
+}
+
+/* ── INIT ── */
+window.addEventListener('DOMContentLoaded',()=>{
+  loadModels();
+  loadExplorer();
+});
+</script>
+{% endblock %}

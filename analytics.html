@@ -1,0 +1,379 @@
+"""PDF report generator using ReportLab."""
+import os, io
+from datetime import datetime
+from reportlab.lib.pagesizes import A4
+from reportlab.lib.styles import getSampleStyleSheet, ParagraphStyle
+from reportlab.lib.units import mm, cm
+from reportlab.lib import colors
+from reportlab.lib.colors import HexColor, white, black
+from reportlab.platypus import (SimpleDocTemplate, Paragraph, Spacer, Table,
+                                TableStyle, HRFlowable, KeepTogether, Image as RLImage)
+from reportlab.graphics.shapes import Drawing, Rect, String, Circle, Line
+from reportlab.graphics.charts.piecharts import Pie
+from reportlab.graphics.charts.barcharts import VerticalBarChart
+from reportlab.graphics import renderPDF
+
+# ── Color palette ─────────────────────────────────────────────
+C_BLUE       = HexColor('#1a56db')
+C_BLUE_LIGHT = HexColor('#e8f0fe')
+C_BLUE_MED   = HexColor('#3b82f6')
+C_GREEN      = HexColor('#0e9f6e')
+C_GREEN_LIGHT= HexColor('#e8f5ee')
+C_AMBER      = HexColor('#f59e0b')
+C_RED        = HexColor('#e02424')
+C_PURPLE     = HexColor('#7c3aed')
+C_GRAY_1     = HexColor('#f9fafb')
+C_GRAY_2     = HexColor('#e5e7eb')
+C_GRAY_3     = HexColor('#6b7280')
+C_DARK       = HexColor('#111827')
+C_TEXT       = HexColor('#374151')
+
+CLASS_COLORS_HEX = {
+    'Normal':      C_GREEN,
+    'Subclinical': C_AMBER,
+    'EarlyKC':     C_RED,
+    'AdvancedKC':  C_PURPLE,
+}
+RISK_COLORS_HEX = {
+    'Low': C_GREEN, 'Moderate': C_AMBER,
+    'High': C_RED,  'Critical': C_PURPLE,
+}
+
+W, H = A4
+
+
+def _styles():
+    s = getSampleStyleSheet()
+    def add(name, **kw):
+        if name not in s.byName:
+            s.add(ParagraphStyle(name=name, **kw))
+        return s[name]
+
+    add('ReportTitle',    fontName='Helvetica-Bold', fontSize=22, textColor=C_DARK,
+        spaceAfter=4, leading=28)
+    add('ReportSubtitle', fontName='Helvetica',      fontSize=11, textColor=C_GRAY_3,
+        spaceAfter=2)
+    add('SectionHead',    fontName='Helvetica-Bold', fontSize=12, textColor=C_BLUE,
+        spaceBefore=14, spaceAfter=6, borderPad=(0,0,2,0))
+    add('BodyText2',      fontName='Helvetica',      fontSize=9,  textColor=C_TEXT,
+        leading=14, spaceAfter=4)
+    add('TableHead',      fontName='Helvetica-Bold', fontSize=8,  textColor=white)
+    add('TableCell',      fontName='Helvetica',      fontSize=8,  textColor=C_TEXT, leading=12)
+    add('SmallGray',      fontName='Helvetica',      fontSize=7,  textColor=C_GRAY_3)
+    add('ClassBig',       fontName='Helvetica-Bold', fontSize=18, leading=22)
+    add('Disclaimer',     fontName='Helvetica-Oblique', fontSize=7, textColor=C_GRAY_3, leading=10)
+    return s
+
+
+def _header_block(patient, prediction, styles):
+    """Top header with logo area, patient info, and diagnosis badge."""
+    # Main header table
+    logo_cell = Table([
+        [Paragraph('<b>👁 KeratoScan AI</b>', ParagraphStyle(
+            'Logo', fontName='Helvetica-Bold', fontSize=16, textColor=C_BLUE, leading=20))],
+        [Paragraph('Keratoconus Detection System', ParagraphStyle(
+            'LogoSub', fontName='Helvetica', fontSize=8, textColor=C_GRAY_3))],
+        [Paragraph('AI-Powered Corneal Analysis', ParagraphStyle(
+            'LogoSub2', fontName='Helvetica', fontSize=7, textColor=C_BLUE_MED))],
+    ], colWidths=[90*mm])
+    logo_cell.setStyle(TableStyle([('VALIGN',  (0,0),(-1,-1),'TOP')]))
+
+    cls   = prediction.predicted_class
+    risk  = prediction.risk_level
+    clr   = CLASS_COLORS_HEX.get(cls, C_BLUE)
+    rclr  = RISK_COLORS_HEX.get(risk, C_BLUE)
+
+    cls_display = {'Normal':'Normal','Subclinical':'Subclinical KC',
+                   'EarlyKC':'Early Keratoconus','AdvancedKC':'Advanced Keratoconus'}
+
+    diag_cell = Table([
+        [Paragraph(cls_display.get(cls,cls),
+                   ParagraphStyle('DiagTitle', fontName='Helvetica-Bold',
+                                  fontSize=14, textColor=clr, leading=18))],
+        [Paragraph(f'<b>Risk Level: {risk}</b>',
+                   ParagraphStyle('DiagRisk', fontName='Helvetica-Bold',
+                                  fontSize=9, textColor=rclr))],
+        [Paragraph(f'Confidence: {prediction.confidence:.1%}',
+                   ParagraphStyle('DiagConf', fontName='Helvetica', fontSize=8,
+                                  textColor=C_GRAY_3))],
+    ], colWidths=[75*mm])
+    diag_cell.setStyle(TableStyle([('ALIGN',(0,0),(-1,-1),'RIGHT'),
+                                   ('VALIGN',(0,0),(-1,-1),'TOP')]))
+
+    top = Table([[logo_cell, '', diag_cell]],
+                colWidths=[95*mm, None, 75*mm])
+    top.setStyle(TableStyle([
+        ('BACKGROUND',(0,0),(-1,-1), C_BLUE_LIGHT),
+        ('ROWBACKGROUNDS',(0,0),(-1,-1),[C_BLUE_LIGHT]),
+        ('BOX',(0,0),(-1,-1), 1, C_BLUE),
+        ('ROUNDEDCORNERS',[4]),
+        ('TOPPADDING',(0,0),(-1,-1),10),
+        ('BOTTOMPADDING',(0,0),(-1,-1),10),
+        ('LEFTPADDING',(0,0),(0,-1),14),
+        ('RIGHTPADDING',(-1,0),(-1,-1),14),
+        ('VALIGN',(0,0),(-1,-1),'MIDDLE'),
+    ]))
+    return top
+
+
+def _patient_table(patient, prediction, styles):
+    rows = [
+        ['Patient Name',   patient.full_name,        'Report Date',   datetime.utcnow().strftime('%d %b %Y')],
+        ['Patient ID',     patient.patient_id,        'Report Time',   datetime.utcnow().strftime('%H:%M UTC')],
+        ['Age / Gender',   f"{patient.age or '—'} yr / {patient.gender or '—'}",
+                           'Eye Examined',            patient.eye or '—'],
+        ['Referring Dr',   patient.referring_dr or '—', 'Model Used',  prediction.model_used],
+        ['Hospital',       patient.hospital or '—',    'Method',       prediction.method.title()],
+    ]
+    row_data = []
+    for r in rows:
+        row_data.append([
+            Paragraph(str(r[0]), ParagraphStyle('PH', fontName='Helvetica-Bold', fontSize=8, textColor=C_BLUE)),
+            Paragraph(str(r[1]), ParagraphStyle('PV', fontName='Helvetica', fontSize=8, textColor=C_TEXT)),
+            Paragraph(str(r[2]), ParagraphStyle('PH2', fontName='Helvetica-Bold', fontSize=8, textColor=C_BLUE)),
+            Paragraph(str(r[3]), ParagraphStyle('PV2', fontName='Helvetica', fontSize=8, textColor=C_TEXT)),
+        ])
+
+    t = Table(row_data, colWidths=[45*mm, 65*mm, 40*mm, 40*mm])
+    t.setStyle(TableStyle([
+        ('BACKGROUND',(0,0),(0,-1), C_GRAY_1),
+        ('BACKGROUND',(2,0),(2,-1), C_GRAY_1),
+        ('ROWBACKGROUNDS',(0,0),(-1,-1),[white, C_GRAY_1]),
+        ('GRID',(0,0),(-1,-1), 0.5, C_GRAY_2),
+        ('TOPPADDING',(0,0),(-1,-1),5),
+        ('BOTTOMPADDING',(0,0),(-1,-1),5),
+        ('LEFTPADDING',(0,0),(-1,-1),7),
+        ('RIGHTPADDING',(0,0),(-1,-1),7),
+    ]))
+    return t
+
+
+def _prob_table(prediction, styles):
+    """Visual probability bar table."""
+    proba   = prediction.proba_dict()
+    cls_display = {'Normal':'Normal','Subclinical':'Subclinical KC',
+                   'EarlyKC':'Early Keratoconus','AdvancedKC':'Advanced Keratoconus'}
+    rows = [
+        [Paragraph('<b>Class</b>', ParagraphStyle('H',fontName='Helvetica-Bold',fontSize=8,textColor=white)),
+         Paragraph('<b>Probability</b>', ParagraphStyle('H',fontName='Helvetica-Bold',fontSize=8,textColor=white)),
+         Paragraph('<b>Visual</b>', ParagraphStyle('H',fontName='Helvetica-Bold',fontSize=8,textColor=white)),
+         Paragraph('<b>Status</b>', ParagraphStyle('H',fontName='Helvetica-Bold',fontSize=8,textColor=white))],
+    ]
+    for cls, prob in proba.items():
+        clr = CLASS_COLORS_HEX.get(cls, C_BLUE)
+        # Bar as a drawing
+        bw = 70*mm
+        bar_d = Drawing(bw, 10)
+        bar_d.add(Rect(0, 2, bw, 6, fillColor=C_GRAY_2, strokeColor=None))
+        bar_d.add(Rect(0, 2, bw*prob, 6, fillColor=clr, strokeColor=None))
+        is_pred = cls == prediction.predicted_class
+        rows.append([
+            Paragraph(cls_display.get(cls,cls),
+                      ParagraphStyle('Cls', fontName='Helvetica-Bold' if is_pred else 'Helvetica',
+                                     fontSize=8, textColor=clr)),
+            Paragraph(f'<b>{prob:.1%}</b>' if is_pred else f'{prob:.1%}',
+                      ParagraphStyle('Prob', fontName='Helvetica-Bold' if is_pred else 'Helvetica',
+                                     fontSize=9, textColor=clr)),
+            bar_d,
+            Paragraph('◀ DIAGNOSED' if is_pred else '',
+                      ParagraphStyle('Diag', fontName='Helvetica-Bold', fontSize=7, textColor=clr)),
+        ])
+
+    t = Table(rows, colWidths=[52*mm, 28*mm, 75*mm, 30*mm])
+    t.setStyle(TableStyle([
+        ('BACKGROUND',(0,0),(-1,0), C_BLUE),
+        ('GRID',(0,0),(-1,-1), 0.5, C_GRAY_2),
+        ('ROWBACKGROUNDS',(0,1),(-1,-1),[white, C_GRAY_1]),
+        ('TOPPADDING',(0,0),(-1,-1),6),
+        ('BOTTOMPADDING',(0,0),(-1,-1),6),
+        ('LEFTPADDING',(0,0),(-1,-1),8),
+        ('RIGHTPADDING',(0,0),(-1,-1),8),
+        ('VALIGN',(0,0),(-1,-1),'MIDDLE'),
+    ]))
+    return t
+
+
+def _feature_table(input_values_json, styles):
+    """Table of clinical parameters."""
+    import json
+    if not input_values_json:
+        return Paragraph('No numerical values recorded.', styles['BodyText2'])
+    try:
+        vals = json.loads(input_values_json)
+    except Exception:
+        return Paragraph('Feature data unavailable.', styles['BodyText2'])
+
+    groups = {
+        'Curvature':     ['K-Max (D)','K-Mean (D)','K-Min (D)','Astig (D)'],
+        'Topographic':   ['KI','ISV','IVA','IHA','IHD','IHE','KIO'],
+        'Elevation':     ['BAD-D','Elev Ant (µm)','Elev Post (µm)'],
+        'Pachymetry':    ['MCT (µm)','CT Apex (µm)','CT 3mm (µm)','CT 5mm (µm)','PPI-min'],
+        'Biomechanical': ['CBI','SP-A1 (N/m)','SP-HC (N/m)','DA (mm)','IR (mm)',
+                          'ARTh','TBI','Vin (m/s)','Vout (m/s)'],
+        'Computed':      ['ABCD-Kf','CorvisBiomech'],
+    }
+    normal_ranges = {
+        'K-Max (D)':(39,45),'BAD-D':(0,1.6),'MCT (µm)':(450,620),
+        'TBI':(0,0.29),'CBI':(0,0.25),'ISV':(0,37),
+    }
+
+    header = [
+        Paragraph('<b>Parameter</b>', ParagraphStyle('H',fontName='Helvetica-Bold',fontSize=7.5,textColor=white)),
+        Paragraph('<b>Value</b>',     ParagraphStyle('H',fontName='Helvetica-Bold',fontSize=7.5,textColor=white)),
+        Paragraph('<b>Parameter</b>', ParagraphStyle('H',fontName='Helvetica-Bold',fontSize=7.5,textColor=white)),
+        Paragraph('<b>Value</b>',     ParagraphStyle('H',fontName='Helvetica-Bold',fontSize=7.5,textColor=white)),
+    ]
+    rows = [header]
+
+    flat_pairs = []
+    for grp, feats in groups.items():
+        flat_pairs.append((f'── {grp}', '', '', ''))
+        for i in range(0, len(feats), 2):
+            f1 = feats[i]
+            f2 = feats[i+1] if i+1 < len(feats) else ''
+            v1 = vals.get(f1, '—')
+            v2 = vals.get(f2, '—') if f2 else ''
+            flat_pairs.append((f1, v1, f2, v2))
+
+    for f1, v1, f2, v2 in flat_pairs:
+        if f1.startswith('──'):
+            rows.append([
+                Paragraph(f1, ParagraphStyle('GH',fontName='Helvetica-Bold',fontSize=7.5,textColor=C_BLUE)),
+                '','',''
+            ])
+        else:
+            def fmt(val):
+                try: return f'{float(val):.3f}'
+                except: return str(val)
+            rows.append([
+                Paragraph(f1, ParagraphStyle('FN',fontName='Helvetica',fontSize=7.5,textColor=C_TEXT)),
+                Paragraph(fmt(v1), ParagraphStyle('FV',fontName='Helvetica-Bold',fontSize=7.5,textColor=C_DARK)),
+                Paragraph(f2, ParagraphStyle('FN2',fontName='Helvetica',fontSize=7.5,textColor=C_TEXT)),
+                Paragraph(fmt(v2) if f2 else '', ParagraphStyle('FV2',fontName='Helvetica-Bold',fontSize=7.5,textColor=C_DARK)),
+            ])
+
+    t = Table(rows, colWidths=[55*mm, 27*mm, 55*mm, 27*mm])
+    merge_rows = [i for i,(f1,*_) in enumerate(flat_pairs) if f1.startswith('──')]
+    style_cmds = [
+        ('BACKGROUND',(0,0),(-1,0), C_BLUE),
+        ('GRID',(0,0),(-1,-1), 0.4, C_GRAY_2),
+        ('ROWBACKGROUNDS',(0,1),(-1,-1),[white, C_GRAY_1]),
+        ('TOPPADDING',(0,0),(-1,-1),4),
+        ('BOTTOMPADDING',(0,0),(-1,-1),4),
+        ('LEFTPADDING',(0,0),(-1,-1),6),
+        ('RIGHTPADDING',(0,0),(-1,-1),6),
+    ]
+    for ri in merge_rows:
+        actual = ri+1  # +1 for header
+        style_cmds += [
+            ('SPAN',(0,actual),(-1,actual)),
+            ('BACKGROUND',(0,actual),(-1,actual), C_BLUE_LIGHT),
+        ]
+    t.setStyle(TableStyle(style_cmds))
+    return t
+
+
+def _recommendation_box(prediction, styles):
+    recs = {
+        'Normal':     ('✓ No keratoconus detected.',
+                       'Routine annual review is recommended. No immediate intervention is required. '
+                       'Standard refractive surgery eligibility applies.'),
+        'Subclinical':('⚠ Subclinical keratoconus signs detected.',
+                       'Enhanced monitoring every 6 months. Evaluation for corneal collagen cross-linking (CXL). '
+                       'Refractive surgery is contraindicated. Topographic progression mapping advised.'),
+        'EarlyKC':    ('✖ Early keratoconus confirmed.',
+                       'Immediate CXL evaluation is strongly recommended. Monthly monitoring for progression. '
+                       'Rigid gas-permeable or scleral contact lens fitting. Avoid soft toric lenses.'),
+        'AdvancedKC': ('✖ Advanced keratoconus — urgent intervention required.',
+                       'Surgical consultation for deep anterior lamellar keratoplasty (DALK) or PKP. '
+                       'Scleral lens fitting. Expedited CXL if residual stromal thickness ≥ 400 µm.'),
+    }
+    cls = prediction.predicted_class
+    title, detail = recs.get(cls, ('—','No recommendation available.'))
+    clr = CLASS_COLORS_HEX.get(cls, C_BLUE)
+    bg  = {'Normal':C_GREEN_LIGHT,'Subclinical':HexColor('#fff8e6'),
+           'EarlyKC':HexColor('#fff1f1'),'AdvancedKC':HexColor('#f5f0ff')}.get(cls, C_GRAY_1)
+
+    inner = Table([
+        [Paragraph(f'<b>{title}</b>',
+                   ParagraphStyle('RT', fontName='Helvetica-Bold', fontSize=10, textColor=clr,
+                                  spaceAfter=4))],
+        [Paragraph(detail,
+                   ParagraphStyle('RD', fontName='Helvetica', fontSize=8.5, textColor=C_TEXT,
+                                  leading=13))],
+    ], colWidths=[165*mm])
+    inner.setStyle(TableStyle([
+        ('BACKGROUND',(0,0),(-1,-1), bg),
+        ('BOX',(0,0),(-1,-1), 1.5, clr),
+        ('ROUNDEDCORNERS',[4]),
+        ('TOPPADDING',(0,0),(-1,-1),8),
+        ('BOTTOMPADDING',(0,0),(-1,-1),8),
+        ('LEFTPADDING',(0,0),(-1,-1),10),
+        ('RIGHTPADDING',(0,0),(-1,-1),10),
+    ]))
+    return inner
+
+
+def generate_report(patient, prediction, output_path: str) -> str:
+    """Generate a full A4 PDF report. Returns the path."""
+    os.makedirs(os.path.dirname(output_path), exist_ok=True)
+    styles = _styles()
+    buf    = io.BytesIO()
+
+    doc = SimpleDocTemplate(
+        output_path,
+        pagesize=A4,
+        leftMargin=18*mm, rightMargin=18*mm,
+        topMargin=15*mm, bottomMargin=18*mm,
+        title=f'KeratoScan Report — {patient.full_name}',
+        author='KeratoScan AI',
+    )
+
+    story = []
+
+    # ── HEADER ──────────────────────────────────────────────
+    story.append(_header_block(patient, prediction, styles))
+    story.append(Spacer(1, 10))
+    story.append(HRFlowable(width='100%', thickness=1, color=C_BLUE_MED))
+    story.append(Spacer(1, 8))
+
+    # ── PATIENT INFO ─────────────────────────────────────────
+    story.append(Paragraph('Patient Information', styles['SectionHead']))
+    story.append(_patient_table(patient, prediction, styles))
+    story.append(Spacer(1, 10))
+
+    # ── DIAGNOSIS PROBABILITIES ───────────────────────────────
+    story.append(Paragraph('Diagnostic Classification', styles['SectionHead']))
+    story.append(_prob_table(prediction, styles))
+    story.append(Spacer(1, 10))
+
+    # ── CLINICAL RECOMMENDATION ────────────────────────────────
+    story.append(Paragraph('Clinical Recommendation', styles['SectionHead']))
+    story.append(_recommendation_box(prediction, styles))
+    story.append(Spacer(1, 10))
+
+    # ── CLINICAL PARAMETERS ────────────────────────────────────
+    if prediction.input_values:
+        story.append(Paragraph('Clinical Parameters', styles['SectionHead']))
+        story.append(_feature_table(prediction.input_values, styles))
+        story.append(Spacer(1, 10))
+
+    # ── METHOD NOTE ────────────────────────────────────────────
+    story.append(HRFlowable(width='100%', thickness=0.5, color=C_GRAY_2))
+    story.append(Spacer(1, 4))
+    note_txt = (f'Analysis performed using <b>{prediction.model_used}</b> model '
+                f'via <b>{prediction.method}</b> input method on '
+                f'{prediction.created_at.strftime("%d %B %Y at %H:%M UTC") if prediction.created_at else "—"}.')
+    story.append(Paragraph(note_txt, styles['SmallGray']))
+    story.append(Spacer(1, 4))
+
+    # ── DISCLAIMER ─────────────────────────────────────────────
+    disc = ('DISCLAIMER: This report is generated by an AI-assisted decision support system '
+            'and is intended for use by qualified medical professionals only. '
+            'It does not constitute a definitive clinical diagnosis. '
+            'All results must be interpreted in the context of a comprehensive clinical examination '
+            'by a qualified ophthalmologist.')
+    story.append(Paragraph(disc, styles['Disclaimer']))
+
+    doc.build(story)
+    return output_path

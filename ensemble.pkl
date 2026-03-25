@@ -1,0 +1,156 @@
+{% extends "base.html" %}
+{% block title %}Predict — Enter Values{% endblock %}
+{% block breadcrumb %}Prediction › Enter Values{% endblock %}
+
+{% block content %}
+<div class="page-hero">
+  <div class="ph-eyebrow">Input Method 1</div>
+  <div class="ph-title">🔢 Manual Parameter Entry</div>
+  <div class="ph-sub">Enter Pentacam &amp; Corvis ST clinical measurements for AI-powered keratoconus classification</div>
+</div>
+
+<form method="POST" action="/predict/values" id="predict-form">
+<div class="grid-2" style="align-items:start;gap:24px">
+
+  <!-- LEFT: Settings -->
+  <div>
+    <!-- Patient card -->
+    <div class="card" style="margin-bottom:18px">
+      <div class="card-header"><div class="card-title">👤 Patient Info</div></div>
+      <div class="card-body">
+        <div class="form-group">
+          <label class="form-label">Select Existing Patient</label>
+          <select name="patient_id" class="form-control" id="patient-select">
+            <option value="">— New / Anonymous —</option>
+            {% for p in patients %}
+            <option value="{{ p.id }}">{{ p.full_name }} ({{ p.patient_id }})</option>
+            {% endfor %}
+          </select>
+        </div>
+        <div class="form-group" id="name-row">
+          <label class="form-label">Patient Name (if new)</label>
+          <input type="text" name="patient_name" class="form-control" placeholder="Full name">
+        </div>
+        <div style="text-align:right">
+          <a href="/patients/new" class="btn btn-light btn-sm">+ Register New Patient</a>
+        </div>
+      </div>
+    </div>
+
+    <!-- Model + Quick fill -->
+    <div class="card" style="margin-bottom:18px">
+      <div class="card-header"><div class="card-title">⚙️ Analysis Settings</div></div>
+      <div class="card-body">
+        <div class="form-group">
+          <label class="form-label">AI Model</label>
+          <select name="model_name" class="form-control">
+            <option value="ensemble">🏆 Voting Ensemble (Recommended)</option>
+            <option value="random_forest">🌲 Random Forest</option>
+            <option value="svm">⚡ SVM (RBF Kernel)</option>
+            <option value="xgboost">🚀 XGBoost</option>
+            <option value="mlp">🧠 MLP Neural Network</option>
+          </select>
+        </div>
+        <hr class="divider">
+        <label class="form-label">Quick Fill — Load Sample Patient</label>
+        <div style="display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-bottom:12px">
+          {% for cls in ['Normal','Subclinical','EarlyKC','AdvancedKC'] %}
+          <button type="button" class="btn btn-light btn-sm"
+            onclick="loadSample('{{ cls }}')"
+            style="justify-content:center;
+            border-left:3px solid
+            {% if cls=='Normal' %}var(--success){% elif cls=='Subclinical' %}var(--warning){% elif cls=='EarlyKC' %}var(--danger){% else %}var(--purple){% endif %}">
+            {{ cls }}
+          </button>
+          {% endfor %}
+        </div>
+        <div class="alert alert-info" style="margin:0;font-size:.78rem">
+          ℹ Ensemble model combines Random Forest, SVM &amp; XGBoost for highest accuracy.
+        </div>
+      </div>
+    </div>
+
+    <!-- Submit -->
+    <button type="submit" class="btn btn-primary btn-lg btn-full" id="submit-btn"
+            onclick="this.classList.add('loading')">
+      <span class="spinner"></span>
+      <span class="btn-label">🔍 Analyse &amp; Predict</span>
+    </button>
+    <div style="margin-top:10px;text-align:center">
+      <a href="/predict/image" class="btn btn-outline btn-sm">
+        🖼 Switch to Image Upload
+      </a>
+    </div>
+  </div>
+
+  <!-- RIGHT: Feature inputs -->
+  <div class="card">
+    <div class="card-header">
+      <div class="card-title">🧬 Clinical Parameters</div>
+      <span class="badge badge-primary">31 Features</span>
+    </div>
+    <div class="card-body" style="max-height:78vh;overflow-y:auto;padding-top:10px">
+
+      <!-- Age -->
+      <div class="form-section">
+        <div class="form-section-title">👤 Demographics</div>
+        <div class="form-grid-3">
+          <div class="form-group">
+            <label class="form-label">Age (yr)</label>
+            <input type="number" name="Age (yr)" class="form-control feat-input" step="1"
+                   value="30" min="5" max="90" data-feat="Age (yr)">
+          </div>
+        </div>
+      </div>
+
+      {% for group, feats in feature_groups.items() %}
+      <div class="form-section">
+        <div class="form-section-title">
+          {% if group=='Curvature' %}🔵{% elif group=='Topographic' %}🗺{% elif group=='Elevation' %}⛰{% elif group=='Pachymetry' %}📐{% elif group=='Biomechanical' %}⚙{% else %}🧮{% endif %}
+          {{ group }} Indices
+        </div>
+        <div class="form-grid-3">
+          {% for feat in feats %}
+          <div class="form-group">
+            <label class="form-label">{{ feat }}</label>
+            <input type="number" name="{{ feat }}" class="form-control feat-input"
+                   step="0.001" value="{{ feature_defaults['Normal'].get(feat, 0) }}"
+                   data-feat="{{ feat }}">
+          </div>
+          {% endfor %}
+        </div>
+      </div>
+      {% endfor %}
+
+    </div><!-- /card-body -->
+  </div><!-- /card -->
+</div>
+</form>
+{% endblock %}
+
+{% block scripts %}
+<script>
+const DEFAULTS = {{ feature_defaults | tojson }};
+
+function loadSample(cls){
+  const d = DEFAULTS[cls] || {};
+  document.querySelectorAll('.feat-input').forEach(inp=>{
+    const f = inp.dataset.feat;
+    if(f && d[f]!==undefined) inp.value = d[f];
+  });
+  showToast(`Loaded ${cls} sample patient`, 'info');
+}
+
+// Hide name row when existing patient selected
+document.getElementById('patient-select').addEventListener('change',function(){
+  document.getElementById('name-row').style.display = this.value ? 'none' : '';
+});
+
+// Prevent double submit
+document.getElementById('predict-form').addEventListener('submit',function(){
+  const btn=document.getElementById('submit-btn');
+  btn.disabled=true;
+  btn.classList.add('loading');
+});
+</script>
+{% endblock %}

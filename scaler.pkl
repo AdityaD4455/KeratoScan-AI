@@ -1,0 +1,194 @@
+{% extends "base.html" %}
+{% block title %}Predict — Upload Image{% endblock %}
+{% block breadcrumb %}Prediction › Upload Image{% endblock %}
+
+{% block content %}
+<div class="page-hero">
+  <div class="ph-eyebrow">Input Method 2</div>
+  <div class="ph-title">🖼 Corneal Image Analysis</div>
+  <div class="ph-sub">Upload a Pentacam topography map, corneal photo or AS-OCT image for automated analysis</div>
+</div>
+
+<form method="POST" action="/predict/image" enctype="multipart/form-data" id="img-form">
+<div class="grid-2" style="align-items:start;gap:24px">
+
+  <!-- LEFT: Settings & upload -->
+  <div>
+    <div class="card" style="margin-bottom:18px">
+      <div class="card-header"><div class="card-title">👤 Patient Info</div></div>
+      <div class="card-body">
+        <div class="form-group">
+          <label class="form-label">Select Patient</label>
+          <select name="patient_id" class="form-control">
+            <option value="">— New / Anonymous —</option>
+            {% for p in patients %}
+            <option value="{{ p.id }}">{{ p.full_name }} ({{ p.patient_id }})</option>
+            {% endfor %}
+          </select>
+        </div>
+        <div class="form-group">
+          <label class="form-label">Patient Name (if new)</label>
+          <input type="text" name="patient_name" class="form-control" placeholder="Full name">
+        </div>
+      </div>
+    </div>
+
+    <div class="card" style="margin-bottom:18px">
+      <div class="card-header"><div class="card-title">⚙️ Model Settings</div></div>
+      <div class="card-body">
+        <div class="form-group">
+          <label class="form-label">AI Model</label>
+          <select name="model_name" class="form-control">
+            <option value="ensemble">🏆 Voting Ensemble (Recommended)</option>
+            <option value="random_forest">🌲 Random Forest</option>
+            <option value="svm">⚡ SVM</option>
+            <option value="xgboost">🚀 XGBoost</option>
+            <option value="mlp">🧠 MLP Neural Net</option>
+          </select>
+        </div>
+      </div>
+    </div>
+
+    <!-- Image types guide -->
+    <div class="card" style="margin-bottom:18px">
+      <div class="card-header"><div class="card-title">📌 Accepted Image Types</div></div>
+      <div class="card-body">
+        <div style="display:flex;flex-direction:column;gap:10px;font-size:.83rem">
+          <div style="display:flex;align-items:center;gap:10px;padding:8px 12px;background:var(--gray-50);border-radius:8px">
+            <span style="font-size:1.4rem">🎨</span>
+            <div><b style="color:var(--gray-800)">Pentacam Topography Map</b>
+            <div style="color:var(--gray-500);font-size:.75rem">Axial, tangential, or elevation maps — colour gradient images</div></div>
+          </div>
+          <div style="display:flex;align-items:center;gap:10px;padding:8px 12px;background:var(--gray-50);border-radius:8px">
+            <span style="font-size:1.4rem">🔬</span>
+            <div><b style="color:var(--gray-800)">Slit-lamp Photograph</b>
+            <div style="color:var(--gray-500);font-size:.75rem">Clinical photo showing corneal surface</div></div>
+          </div>
+          <div style="display:flex;align-items:center;gap:10px;padding:8px 12px;background:var(--gray-50);border-radius:8px">
+            <span style="font-size:1.4rem">📡</span>
+            <div><b style="color:var(--gray-800)">AS-OCT Cross-section</b>
+            <div style="color:var(--gray-500);font-size:.75rem">Anterior segment OCT B-scan image</div></div>
+          </div>
+        </div>
+        <div class="alert alert-warning" style="margin-top:14px;font-size:.78rem">
+          ⚠ Image analysis extracts texture and colour features to estimate clinical parameters. For maximum accuracy, use the manual values entry with Pentacam/Corvis ST measurements.
+        </div>
+      </div>
+    </div>
+
+    <button type="submit" class="btn btn-primary btn-lg btn-full" id="img-submit"
+            onclick="this.classList.add('loading')">
+      <span class="spinner"></span>
+      <span class="btn-label">🔬 Analyse Image</span>
+    </button>
+    <div style="margin-top:10px;text-align:center">
+      <a href="/predict/values" class="btn btn-outline btn-sm">🔢 Switch to Manual Values</a>
+    </div>
+  </div>
+
+  <!-- RIGHT: Dropzone -->
+  <div>
+    <div class="card">
+      <div class="card-header">
+        <div class="card-title">📤 Upload Corneal Image</div>
+        <span class="badge badge-primary">PNG · JPG · TIFF · BMP</span>
+      </div>
+      <div class="card-body">
+        <div class="dropzone" id="dropzone" onclick="document.getElementById('file-input').click()">
+          <div class="dropzone-icon" id="dz-icon">🖼</div>
+          <div class="dropzone-text" id="dz-text">Click to browse or drag &amp; drop image</div>
+          <div class="dropzone-hint">PNG, JPG, JPEG, TIFF, BMP · Max 16 MB</div>
+          <img class="img-preview" id="img-preview" alt="Preview">
+        </div>
+        <input type="file" name="corneal_image" id="file-input" accept=".png,.jpg,.jpeg,.tiff,.bmp"
+               style="display:none" onchange="handleFile(this)">
+
+        <!-- Image info -->
+        <div id="img-info" style="display:none;margin-top:12px">
+          <div style="display:flex;justify-content:space-between;align-items:center;
+               padding:10px 14px;background:var(--success-light);border-radius:8px;
+               border:1px solid #a7f3d0">
+            <div>
+              <div style="font-size:.82rem;font-weight:600;color:var(--success)" id="img-name">—</div>
+              <div style="font-size:.72rem;color:var(--gray-500)" id="img-size">—</div>
+            </div>
+            <button type="button" onclick="clearFile()" class="btn btn-light btn-sm">✕ Clear</button>
+          </div>
+        </div>
+
+        <hr class="divider">
+
+        <!-- Analysis pipeline explanation -->
+        <div style="font-size:.8rem;color:var(--gray-600)">
+          <div style="font-weight:600;color:var(--gray-800);margin-bottom:10px">🔄 Analysis Pipeline</div>
+          <div style="display:flex;flex-direction:column;gap:6px">
+            {% for step, desc in [
+              ('1. Image Preprocessing','Resize, normalize, extract central ROI'),
+              ('2. Feature Extraction','Color analysis, gradient maps, radial asymmetry'),
+              ('3. Parameter Estimation','Map image features → 31 clinical parameters'),
+              ('4. AI Classification','Ensemble model classifies keratoconus grade'),
+              ('5. Report Generation','PDF report with estimated values available')
+            ] %}
+            <div style="display:flex;gap:10px;padding:6px 10px;background:var(--gray-50);border-radius:6px">
+              <span style="color:var(--primary);font-weight:600;white-space:nowrap">{{ step }}</span>
+              <span style="color:var(--gray-500)">{{ desc }}</span>
+            </div>
+            {% endfor %}
+          </div>
+        </div>
+      </div>
+    </div>
+  </div>
+
+</div>
+</form>
+{% endblock %}
+
+{% block scripts %}
+<script>
+const dz   = document.getElementById('dropzone');
+const prev = document.getElementById('img-preview');
+const info = document.getElementById('img-info');
+
+function handleFile(input){
+  const file = input.files[0];
+  if(!file) return;
+  const reader = new FileReader();
+  reader.onload = e=>{
+    prev.src = e.target.result;
+    prev.style.display='block';
+    document.getElementById('dz-icon').style.display='none';
+    document.getElementById('dz-text').textContent='Image loaded — ready for analysis';
+    document.getElementById('img-name').textContent=file.name;
+    document.getElementById('img-size').textContent=`${(file.size/1024).toFixed(1)} KB · ${file.type}`;
+    info.style.display='block';
+  };
+  reader.readAsDataURL(file);
+}
+function clearFile(){
+  document.getElementById('file-input').value='';
+  prev.src=''; prev.style.display='none';
+  document.getElementById('dz-icon').style.display='block';
+  document.getElementById('dz-text').textContent='Click to browse or drag & drop image';
+  info.style.display='none';
+}
+// Drag & drop
+['dragenter','dragover'].forEach(e=>dz.addEventListener(e,ev=>{
+  ev.preventDefault(); dz.classList.add('drag-over');
+}));
+['dragleave','drop'].forEach(e=>dz.addEventListener(e,ev=>{
+  ev.preventDefault(); dz.classList.remove('drag-over');
+}));
+dz.addEventListener('drop',ev=>{
+  const f = ev.dataTransfer.files[0];
+  if(f){
+    const fi=document.getElementById('file-input');
+    const dt=new DataTransfer(); dt.items.add(f); fi.files=dt.files;
+    handleFile(fi);
+  }
+});
+document.getElementById('img-form').addEventListener('submit',function(){
+  document.getElementById('img-submit').classList.add('loading');
+});
+</script>
+{% endblock %}

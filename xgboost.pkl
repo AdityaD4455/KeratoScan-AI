@@ -1,0 +1,74 @@
+{% extends "base.html" %}
+{% block title %}Patients{% endblock %}
+{% block breadcrumb %}Patients{% endblock %}
+{% block content %}
+<div class="page-hero">
+  <div class="ph-eyebrow">Patient Registry</div>
+  <div class="ph-title">👥 Patient Management</div>
+  <div class="ph-sub">Register, search and manage all patients in the system</div>
+  <div class="ph-actions">
+    <a href="/patients/new" class="btn btn-light btn-sm">+ Register New Patient</a>
+  </div>
+</div>
+
+<!-- Search bar -->
+<div class="card" style="margin-bottom:20px">
+  <div class="card-body" style="padding:14px 20px">
+    <form method="GET" action="/patients" style="display:flex;gap:10px;align-items:center">
+      <input type="text" name="q" value="{{ q }}" class="form-control"
+             placeholder="🔍  Search by name or patient ID…" style="max-width:360px">
+      <button type="submit" class="btn btn-primary btn-sm">Search</button>
+      {% if q %}<a href="/patients" class="btn btn-light btn-sm">✕ Clear</a>{% endif %}
+    </form>
+  </div>
+</div>
+
+<div class="card">
+  <div class="card-body" style="padding-top:12px">
+    <div class="table-wrap">
+      <table class="table">
+        <thead><tr>
+          <th>Patient ID</th><th>Name</th><th>Age</th><th>Gender</th>
+          <th>Eye</th><th>Referring Dr.</th><th>Predictions</th><th>Registered</th><th>Actions</th>
+        </tr></thead>
+        <tbody>
+        {% for p in patients.items %}
+        <tr>
+          <td><span class="badge badge-primary font-mono">{{ p.patient_id }}</span></td>
+          <td><a href="/patients/{{ p.id }}" style="color:var(--primary);font-weight:600">{{ p.full_name }}</a></td>
+          <td>{{ p.age or '—' }}</td>
+          <td>{{ p.gender or '—' }}</td>
+          <td>{{ p.eye or '—' }}</td>
+          <td class="text-muted text-sm">{{ p.referring_dr or '—' }}</td>
+          <td>
+            {% set cnt = p.predictions.count() %}
+            <span class="badge {% if cnt>0 %}badge-success{% else %}badge-gray{% endif %}">{{ cnt }}</span>
+          </td>
+          <td class="text-muted text-sm">{{ p.created_at.strftime('%d %b %Y') if p.created_at else '—' }}</td>
+          <td style="white-space:nowrap">
+            <a href="/patients/{{ p.id }}" class="btn btn-light btn-sm">View</a>
+            <a href="/predict/values?pid={{ p.id }}" class="btn btn-light btn-sm">Predict</a>
+          </td>
+        </tr>
+        {% else %}
+        <tr><td colspan="9" style="text-align:center;padding:48px;color:var(--gray-400)">
+          {% if q %}No patients matching "{{ q }}".{% else %}No patients registered yet.{% endif %}
+          <br><a href="/patients/new" style="color:var(--primary)">Register first patient →</a>
+        </td></tr>
+        {% endfor %}
+        </tbody>
+      </table>
+    </div>
+    {% if patients.pages > 1 %}
+    <div class="pagination">
+      {% if patients.has_prev %}<a href="?page={{ patients.prev_num }}&q={{ q }}" class="page-btn">‹</a>{% endif %}
+      {% for pg in patients.iter_pages() %}
+        {% if pg %}<a href="?page={{ pg }}&q={{ q }}" class="page-btn {% if pg==patients.page %}active{% endif %}">{{ pg }}</a>
+        {% else %}<span class="page-btn disabled">…</span>{% endif %}
+      {% endfor %}
+      {% if patients.has_next %}<a href="?page={{ patients.next_num }}&q={{ q }}" class="page-btn">›</a>{% endif %}
+    </div>
+    {% endif %}
+  </div>
+</div>
+{% endblock %}

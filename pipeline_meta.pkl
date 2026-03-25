@@ -1,0 +1,210 @@
+{% extends "base.html" %}
+{% block title %}Result — {{ pred.predicted_class }}{% endblock %}
+{% block breadcrumb %}Prediction › Result #{{ pred.id }}{% endblock %}
+
+{% block content %}
+{% set cls = pred.predicted_class %}
+{% set risk = pred.risk_level %}
+{% set cls_colors = {'Normal':'var(--success)','Subclinical':'var(--warning)','EarlyKC':'var(--danger)','AdvancedKC':'var(--purple)'} %}
+{% set cls_bg = {'Normal':'var(--success-light)','Subclinical':'var(--warning-light)','EarlyKC':'var(--danger-light)','AdvancedKC':'var(--purple-light)'} %}
+{% set cls_display = {'Normal':'Normal Cornea','Subclinical':'Subclinical KC','EarlyKC':'Early Keratoconus','AdvancedKC':'Advanced Keratoconus'} %}
+{% set icon_map = {'Normal':'✅','Subclinical':'⚠️','EarlyKC':'🔴','AdvancedKC':'🚨'} %}
+
+<!-- Action bar -->
+<div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:22px">
+  <div>
+    <a href="/predictions" class="btn btn-light btn-sm">← All Predictions</a>
+    <a href="/patients/{{ pred.patient_id }}" class="btn btn-light btn-sm" style="margin-left:8px">
+      👤 Patient Profile
+    </a>
+  </div>
+  <div style="display:flex;gap:10px">
+    <a href="/predict/values" class="btn btn-outline btn-sm">🔢 New Prediction</a>
+    <a href="/predict/report/{{ pred.id }}" class="btn btn-primary btn-sm">
+      📥 Download PDF Report
+    </a>
+  </div>
+</div>
+
+<!-- RESULT HERO CARD -->
+<div class="result-hero" style="background:{{ cls_bg[cls] }};border-color:{{ cls_colors[cls] }};color:{{ cls_colors[cls] }};margin-bottom:24px">
+  <div style="display:flex;align-items:center;gap:24px;flex-wrap:wrap">
+    <div style="font-size:4rem;line-height:1">{{ icon_map[cls] }}</div>
+    <div style="flex:1">
+      <div style="font-size:.72rem;font-weight:600;text-transform:uppercase;letter-spacing:.1em;opacity:.8">AI Diagnosis</div>
+      <div style="font-size:2rem;font-weight:800;color:{{ cls_colors[cls] }};line-height:1.2;margin:4px 0">
+        {{ cls_display.get(cls, cls) }}
+      </div>
+      <div style="font-size:.88rem;color:var(--gray-600)">
+        Confidence: <b>{{ "%.1f"|format(pred.confidence*100) }}%</b> ·
+        Model: <b>{{ pred.model_used }}</b> ·
+        Method: <b>{{ pred.method.title() }}</b>
+      </div>
+    </div>
+    <div style="text-align:center;padding:16px 24px;background:white;border-radius:12px;
+         border:1.5px solid {{ cls_colors[cls] }};min-width:100px">
+      <div style="font-size:.7rem;color:var(--gray-400);text-transform:uppercase;letter-spacing:.08em">Risk Level</div>
+      <div style="font-size:1.5rem;font-weight:800;color:{{ cls_colors[cls] }};margin-top:4px">{{ risk }}</div>
+    </div>
+  </div>
+</div>
+
+<div class="grid-2" style="gap:22px;margin-bottom:22px">
+  <!-- Probability chart -->
+  <div class="card">
+    <div class="card-header"><div class="card-title">📊 Classification Probabilities</div></div>
+    <div class="card-body">
+      <div class="chart-box" style="height:200px;margin-bottom:16px">
+        <canvas id="chart-proba"></canvas>
+      </div>
+      <hr class="divider" style="margin:10px 0">
+      {% set prob_data = pred.proba_dict() %}
+      {% for c, p in prob_data.items() %}
+      {% set c_hex = {'Normal':'#0e9f6e','Subclinical':'#d97706','EarlyKC':'#dc2626','AdvancedKC':'#7c3aed'} %}
+      <div class="prob-bar-wrap">
+        <div class="prob-name" style="color:{{ c_hex.get(c,'#6b7280') }};font-weight:{% if c==cls %}700{% else %}400{% endif %}">
+          {% if c==cls %}▶{% endif %} {{ c }}
+        </div>
+        <div class="prob-track">
+          <div class="prob-fill" style="width:{{ (p*100)|round(1) }}%;background:{{ c_hex.get(c,'#6b7280') }}"></div>
+        </div>
+        <div class="prob-pct" style="color:{{ c_hex.get(c,'#6b7280') }}">{{ "%.1f"|format(p*100) }}%</div>
+      </div>
+      {% endfor %}
+    </div>
+  </div>
+
+  <!-- Patient & Prediction info -->
+  <div class="card">
+    <div class="card-header"><div class="card-title">📋 Session Details</div></div>
+    <div class="card-body">
+      <table style="width:100%;font-size:.84rem;border-collapse:collapse">
+        <tr><td style="padding:7px 0;color:var(--gray-500);width:44%">Patient</td>
+            <td style="font-weight:600">{{ patient.full_name }}</td></tr>
+        <tr><td style="padding:7px 0;color:var(--gray-500)">Patient ID</td>
+            <td><span class="badge badge-primary">{{ patient.patient_id }}</span></td></tr>
+        <tr><td style="padding:7px 0;color:var(--gray-500)">Age / Gender</td>
+            <td>{{ patient.age or '—' }} yr / {{ patient.gender or '—' }}</td></tr>
+        <tr><td style="padding:7px 0;color:var(--gray-500)">Eye</td>
+            <td>{{ patient.eye or '—' }}</td></tr>
+        <tr><td style="padding:7px 0;color:var(--gray-500)">Input Method</td>
+            <td><span class="badge {% if pred.method=='image' %}badge-purple{% else %}badge-primary{% endif %}">
+              {{ '🖼 Image' if pred.method=='image' else '🔢 Values' }}
+            </span></td></tr>
+        <tr><td style="padding:7px 0;color:var(--gray-500)">Model Used</td>
+            <td>{{ pred.model_used }}</td></tr>
+        <tr><td style="padding:7px 0;color:var(--gray-500)">Date &amp; Time</td>
+            <td>{{ pred.created_at.strftime('%d %b %Y, %H:%M') if pred.created_at else '—' }}</td></tr>
+      </table>
+
+      {% if pred.image_filename %}
+      <hr class="divider">
+      <div style="font-size:.8rem;color:var(--gray-500);margin-bottom:8px">Uploaded Image</div>
+      <img src="/static/uploads/{{ pred.image_filename }}" alt="Corneal image"
+           style="max-width:100%;border-radius:8px;border:1px solid var(--gray-200)">
+      {% endif %}
+    </div>
+  </div>
+</div>
+
+<!-- Clinical recommendation -->
+{% set recs = {
+  'Normal':     ('No keratoconus detected.', 'success',
+    'Routine annual topographic review is recommended. No immediate intervention is required. Patient is eligible for standard refractive surgery assessment. Continue monitoring for any progressive changes.'),
+  'Subclinical':('Subclinical keratoconus signs detected.', 'warning',
+    'Enhanced topographic monitoring every 6 months is indicated. Corneal collagen cross-linking (CXL) evaluation is recommended. Refractive surgery (LASIK/PRK) is contraindicated. Consider rigid gas-permeable contact lens fitting.'),
+  'EarlyKC':   ('Early keratoconus confirmed.', 'danger',
+    'Immediate corneal collagen cross-linking (CXL) evaluation is strongly recommended to halt progression. Monthly monitoring for rapid progression. Rigid gas-permeable or scleral contact lens fitting. Soft toric lenses are contraindicated.'),
+  'AdvancedKC':('Advanced keratoconus — urgent clinical intervention required.', 'danger',
+    'Surgical consultation for deep anterior lamellar keratoplasty (DALK) or penetrating keratoplasty (PKP). Scleral lens fitting for visual rehabilitation. Expedited CXL if residual stromal thickness ≥ 400 µm. Urgent referral to corneal specialist.'),
+} %}
+{% set rec_title, rec_type, rec_detail = recs.get(cls, ('—','info','')) %}
+<div class="alert alert-{{ rec_type }}" style="margin-bottom:22px;align-items:flex-start">
+  <div>
+    <div style="font-weight:700;margin-bottom:4px">{{ rec_title }}</div>
+    <div style="line-height:1.6">{{ rec_detail }}</div>
+  </div>
+</div>
+
+<!-- Feature values table if available -->
+{% if input_vals %}
+<div class="card" style="margin-bottom:22px">
+  <div class="card-header">
+    <div class="card-title">🧬 Clinical Parameters Used</div>
+    <span class="badge badge-gray">{{ input_vals|length }} values</span>
+  </div>
+  <div class="card-body" style="padding-top:12px">
+    <div class="table-wrap">
+      <table class="table">
+        <thead><tr>
+          <th>Parameter</th><th>Value</th>
+          <th>Parameter</th><th>Value</th>
+          <th>Parameter</th><th>Value</th>
+        </tr></thead>
+        <tbody>
+        {% set vals_list = input_vals.items()|list %}
+        {% for i in range(0, vals_list|length, 3) %}
+        <tr>
+          {% for j in range(3) %}
+          {% if i+j < vals_list|length %}
+          {% set k, v = vals_list[i+j] %}
+          <td style="color:var(--gray-500);font-size:.78rem">{{ k }}</td>
+          <td style="font-weight:600;font-family:'JetBrains Mono',monospace;font-size:.82rem">
+            {{ "%.3f"|format(v|float) if v is not none else '—' }}
+          </td>
+          {% else %}
+          <td></td><td></td>
+          {% endif %}
+          {% endfor %}
+        </tr>
+        {% endfor %}
+        </tbody>
+      </table>
+    </div>
+  </div>
+</div>
+{% endif %}
+
+<!-- Download reminder -->
+<div style="background:linear-gradient(135deg,var(--primary),var(--primary-dark));
+     border-radius:var(--radius-lg);padding:22px 28px;display:flex;
+     justify-content:space-between;align-items:center;flex-wrap:wrap;gap:16px">
+  <div>
+    <div style="color:white;font-weight:700;font-size:1rem;margin-bottom:4px">
+      📄 Download Full Clinical Report
+    </div>
+    <div style="color:rgba(255,255,255,.8);font-size:.83rem">
+      A4 PDF with diagnosis, probabilities, parameter table &amp; clinical recommendations
+    </div>
+  </div>
+  <a href="/predict/report/{{ pred.id }}" class="btn btn-light"
+     style="background:white;color:var(--primary);font-weight:700">
+    📥 Download PDF Report
+  </a>
+</div>
+{% endblock %}
+
+{% block scripts %}
+<script>
+const probaRaw = {{ proba | safe }};
+const COLORS_HEX = {Normal:'#0e9f6e',Subclinical:'#d97706',EarlyKC:'#dc2626',AdvancedKC:'#7c3aed'};
+new Chart(document.getElementById('chart-proba').getContext('2d'),{
+  type:'doughnut',
+  data:{
+    labels:Object.keys(probaRaw),
+    datasets:[{
+      data:Object.values(probaRaw).map(v=>+(v*100).toFixed(2)),
+      backgroundColor:Object.keys(probaRaw).map(k=>COLORS_HEX[k]),
+      borderColor:'#fff',borderWidth:3,hoverOffset:5
+    }]
+  },
+  options:{
+    responsive:true,maintainAspectRatio:false,cutout:'60%',
+    plugins:{
+      legend:{position:'bottom',labels:{font:{size:10},padding:12}},
+      tooltip:{callbacks:{label:c=>`${c.label}: ${c.raw.toFixed(1)}%`}}
+    }
+  }
+});
+</script>
+{% endblock %}

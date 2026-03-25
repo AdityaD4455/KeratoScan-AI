@@ -1,0 +1,81 @@
+{% extends "base.html" %}
+{% block title %}All Predictions{% endblock %}
+{% block breadcrumb %}Predictions{% endblock %}
+{% block content %}
+<div class="page-hero">
+  <div class="ph-title">📋 All Predictions</div>
+  <div class="ph-sub">Complete prediction history with filtering and export</div>
+  <div class="ph-actions">
+    <a href="/predict/values" class="btn btn-light btn-sm">🔢 New Values Prediction</a>
+    <a href="/predict/image" class="btn btn-light btn-sm">🖼 New Image Prediction</a>
+  </div>
+</div>
+
+<div class="card">
+  <div class="card-body" style="padding-top:12px">
+    <div class="table-wrap">
+      <table class="table">
+        <thead><tr>
+          <th>#</th><th>Patient</th><th>Diagnosis</th><th>Risk</th>
+          <th>Confidence</th><th>Method</th><th>Model</th><th>Date</th><th>Actions</th>
+        </tr></thead>
+        <tbody>
+        {% for p in preds.items %}
+        <tr>
+          <td class="text-muted text-sm">{{ p.id }}</td>
+          <td>
+            {% if p.patient %}
+            <a href="/patients/{{ p.patient_id }}" style="color:var(--primary);font-weight:500">{{ p.patient.full_name }}</a>
+            <div style="font-size:.7rem;color:var(--gray-400)">{{ p.patient.patient_id }}</div>
+            {% else %}—{% endif %}
+          </td>
+          <td>
+            <span class="badge {% if p.predicted_class=='Normal' %}badge-success{% elif p.predicted_class=='Subclinical' %}badge-warning{% elif p.predicted_class=='EarlyKC' %}badge-danger{% else %}badge-purple{% endif %}">
+              {{ p.predicted_class }}
+            </span>
+          </td>
+          <td>
+            <span class="badge {% if p.risk_level=='Low' %}badge-success{% elif p.risk_level=='Moderate' %}badge-warning{% elif p.risk_level=='High' %}badge-danger{% else %}badge-purple{% endif %}">
+              {{ p.risk_level }}
+            </span>
+          </td>
+          <td><b>{{ "%.1f"|format(p.confidence*100) }}%</b></td>
+          <td><span class="badge {% if p.method=='image' %}badge-purple{% else %}badge-primary{% endif %}">
+            {{ '🖼 Image' if p.method=='image' else '🔢 Values' }}
+          </span></td>
+          <td class="text-muted text-sm">{{ p.model_used }}</td>
+          <td class="text-muted text-sm">{{ p.created_at.strftime('%d %b %Y') if p.created_at else '—' }}</td>
+          <td style="white-space:nowrap">
+            <a href="/predict/result/{{ p.id }}" class="btn btn-light btn-sm">View</a>
+            <a href="/predict/report/{{ p.id }}" class="btn btn-light btn-sm">PDF</a>
+          </td>
+        </tr>
+        {% else %}
+        <tr><td colspan="9" style="text-align:center;padding:40px;color:var(--gray-400)">
+          No predictions yet. <a href="/predict/values" style="color:var(--primary)">Make your first prediction →</a>
+        </td></tr>
+        {% endfor %}
+        </tbody>
+      </table>
+    </div>
+    <!-- Pagination -->
+    {% if preds.pages > 1 %}
+    <div class="pagination">
+      {% if preds.has_prev %}
+        <a href="?page={{ preds.prev_num }}" class="page-btn">‹</a>
+      {% endif %}
+      {% for pg in preds.iter_pages() %}
+        {% if pg %}
+          <a href="?page={{ pg }}" class="page-btn {% if pg==preds.page %}active{% endif %}">{{ pg }}</a>
+        {% else %}
+          <span class="page-btn disabled">…</span>
+        {% endif %}
+      {% endfor %}
+      {% if preds.has_next %}
+        <a href="?page={{ preds.next_num }}" class="page-btn">›</a>
+      {% endif %}
+    </div>
+    {% endif %}
+  </div>
+</div>
+{% endblock %}

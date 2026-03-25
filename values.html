@@ -1,0 +1,32 @@
+from flask import Flask
+from flask_sqlalchemy import SQLAlchemy
+import os
+
+db = SQLAlchemy()
+
+def create_app():
+    app = Flask(__name__,
+                template_folder=os.path.join(os.path.dirname(__file__),'..','templates'),
+                static_folder=os.path.join(os.path.dirname(__file__),'..','static'))
+    app.config.from_object('config.Config')
+    os.makedirs(app.config['UPLOAD_FOLDER'], exist_ok=True)
+    db.init_app(app)
+
+    with app.app_context():
+        # Import models so SQLAlchemy knows about them before create_all
+        from app.models.database import Patient, Prediction  # noqa
+        from app.ml.predictor import _load_all
+        _load_all(app)
+        db.create_all()
+
+    from app.routes.main      import main_bp
+    from app.routes.patients  import patients_bp
+    from app.routes.predict   import predict_bp
+    from app.routes.analytics import analytics_bp, api_bp
+
+    app.register_blueprint(main_bp)
+    app.register_blueprint(patients_bp)
+    app.register_blueprint(predict_bp)
+    app.register_blueprint(analytics_bp)
+    app.register_blueprint(api_bp)
+    return app

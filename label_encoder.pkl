@@ -1,0 +1,78 @@
+{% extends "base.html" %}
+{% block title %}Register Patient{% endblock %}
+{% block breadcrumb %}Patients › Register{% endblock %}
+{% block content %}
+<div class="page-hero">
+  <div class="ph-eyebrow">New Registration</div>
+  <div class="ph-title">👤 Register New Patient</div>
+  <div class="ph-sub">Patient details are stored securely and linked to all future predictions</div>
+</div>
+
+<div style="max-width:780px">
+  <form method="POST" action="/patients/new">
+    <div class="card" style="margin-bottom:20px">
+      <div class="card-header"><div class="card-title">Personal Information</div></div>
+      <div class="card-body">
+        <div class="form-grid-2">
+          <div class="form-group">
+            <label class="form-label">Full Name <span style="color:var(--danger)">*</span></label>
+            <input type="text" name="full_name" class="form-control" required
+                   placeholder="e.g. Ahmad Al-Rashid">
+          </div>
+          <div class="form-group">
+            <label class="form-label">Age (years)</label>
+            <input type="number" name="age" class="form-control" min="5" max="90" placeholder="e.g. 28">
+          </div>
+          <div class="form-group">
+            <label class="form-label">Gender</label>
+            <select name="gender" class="form-control">
+              <option value="">— Select —</option>
+              <option value="Male">Male</option>
+              <option value="Female">Female</option>
+              <option value="Other">Other</option>
+            </select>
+          </div>
+          <div class="form-group">
+            <label class="form-label">Eye Examined</label>
+            <select name="eye" class="form-control">
+              <option value="">— Select —</option>
+              <option value="OD">OD (Right Eye)</option>
+              <option value="OS">OS (Left Eye)</option>
+              <option value="OU">OU (Both Eyes)</option>
+            </select>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <div class="card" style="margin-bottom:20px">
+      <div class="card-header"><div class="card-title">Clinical Details</div></div>
+      <div class="card-body">
+        <div class="form-grid-2">
+          <div class="form-group">
+            <label class="form-label">Referring Physician</label>
+            <input type="text" name="referring_dr" class="form-control"
+                   placeholder="Dr. Name / Specialty">
+          </div>
+          <div class="form-group">
+            <label class="form-label">Hospital / Clinic</label>
+            <input type="text" name="hospital" class="form-control"
+                   placeholder="Institution name">
+          </div>
+        </div>
+        <div class="form-group">
+          <label class="form-label">Clinical Notes</label>
+          <textarea name="notes" class="form-control" rows="3"
+                    placeholder="Any relevant clinical observations, symptoms or history…"
+                    style="resize:vertical"></textarea>
+        </div>
+      </div>
+    </div>
+
+    <div style="display:flex;gap:12px;justify-content:flex-end">
+      <a href="/patients" class="btn btn-light">Cancel</a>
+      <button type="submit" class="btn btn-primary">✓ Register Patient</button>
+    </div>
+  </form>
+</div>
+{% endblock %}
